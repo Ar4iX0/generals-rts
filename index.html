@@ -1,293 +1,167 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Generals RTS</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Generals RTS — Prototype</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#101713;color:white;font-family:Arial;overflow:hidden}
-#top{height:48px;background:#1b2920;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-weight:bold}
-#game{width:100%;height:calc(100dvh - 130px)}
-#menu{height:82px;background:#18251c;display:flex;gap:7px;padding:8px;overflow-x:auto}
-button{min-width:85px;background:#344a35;color:white;border:1px solid #718b68;border-radius:7px;font-weight:bold;font-size:12px;padding:7px}
-button:active{background:#68834c}
-#info{position:absolute;top:55px;left:8px;z-index:2;background:#18251c;padding:7px;border-radius:5px;font-size:12px;pointer-events:none}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101812;font-family:Arial,sans-serif}
+  #game{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+  canvas{display:block;max-width:100%;max-height:100%;touch-action:none}
+  #hint{position:fixed;left:10px;bottom:76px;color:#d9e7d7;background:#142219dd;border:1px solid #49634b;padding:7px 10px;border-radius:7px;font-size:12px;pointer-events:none}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
 </head>
 <body>
-<div id="top">
-<span>GENERALS RTS</span>
-<span id="money">💰 $10 000</span>
-</div>
-<div id="info">Выбирай здание для строительства</div>
 <div id="game"></div>
-<div id="menu">
-<button onclick="build('power')">⚡ Электростанция<br>$1 200</button>
-<button onclick="build('barracks')">🏢 Казарма<br>$1 500</button>
-<button onclick="build('factory')">🏭 Завод<br>$2 500</button>
-<button onclick="build('supply')">📦 Снабжение<br>$2 000</button>
-<button onclick="cancelBuild()">✖ Отмена</button>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+<div id="hint">Выбери танк · нажми на землю, чтобы двигаться</div>
 <script>
-let gameScene=null;
-let money=10000;
-let buildMode=null;
+const W=1100,H=720;
+const gameState={money:10000,selected:[],tanks:[],buildings:[],mode:"select",placing:null};
+const names={power:"Электростанция",barracks:"Казармы",factory:"Военный завод",supply:"Склад"};
+const costs={power:1200,barracks:1500,factory:2500,supply:2000};
+const colors={power:0xd2b44d,barracks:0x637c91,factory:0x69716d,supply:0xb18a50};
 
-const prices={
-power:1200,
-barracks:1500,
-factory:2500,
-supply:2000
-};
-
-const names={
-power:"POWER",
-barracks:"BARRACKS",
-factory:"WAR FACTORY",
-supply:"SUPPLY"
-};
-
-function updateMoney(){
-document.getElementById("money").innerText="💰 $"+money.toLocaleString("en-US");
+class RTS extends Phaser.Scene{
+ constructor(){super("rts")}
+ create(){
+  this.cameras.main.setBackgroundColor("#17251b");
+  this.drawMap();
+  this.makeHQ(550,345);
+  for(let i=0;i<5;i++)this.makeTank(480+i*42,470+(i%2)*30);
+  this.makeUI();
+  this.input.on("pointerdown",p=>this.pointerDown(p));
+  this.input.on("pointerup",p=>this.pointerUp(p));
+  this.input.on("pointermove",p=>this.pointerMove(p));
+  this.input.on("gameout",()=>{this.dragging=false});
+  this.input.on("wheel",(p,objs,dx,dy)=>{this.cameras.main.zoom=Phaser.Math.Clamp(this.cameras.main.zoom-dy*.001,.65,1.5)});
+  this.time.addEvent({delay:5000,loop:true,callback:()=>{
+    const n=gameState.buildings.filter(b=>b.type==="supply").length;
+    if(n){gameState.money+=250*n;this.updateMoney()}
+  }});
+  this.updateMoney();
+ }
+ drawMap(){
+  const g=this.add.graphics();
+  for(let y=0;y<26;y++)for(let x=0;x<30;x++){
+   const px=550+(x-y-15)*30,py=345+(x+y-25)*15;
+   const col=((x+y)%2)?0x31563a:0x365d3e;
+   g.fillStyle(col,1);
+   g.fillPoints([{x:px,y:py-15},{x:px+30,y:py},{x:px,y:py+15},{x:px-30,y:py}],true);
+   g.lineStyle(1,0x263f2c,.45);
+   g.strokePoints([{x:px,y:py-15},{x:px+30,y:py},{x:px,y:py+15},{x:px-30,y:py}],true);
+  }
+  // subtle map border
+  g.lineStyle(3,0x71936a,.8);
+  g.strokePoints([{x:550,y:-30},{x:1000,y:195},{x:550,y:720},{x:100,y:495}],true);
+ }
+ isoDiamond(g,cx,cy,rx,ry,color){
+  g.fillStyle(color,1);g.fillPoints([{x:cx,y:cy-ry},{x:cx+rx,y:cy},{x:cx,y:cy+ry},{x:cx-rx,y:cy}],true);
+ }
+ makeHQ(x,y){
+  const c=this.add.container(x,y);
+  const g=this.add.graphics();
+  g.fillStyle(0x18251c,.5);g.fillPoints([{x:0,y:28},{x:72,y:-8},{x:144,y:28},{x:72,y:64}],true);
+  g.fillStyle(0x485b4a,1);g.fillPoints([{x:0,y:0},{x:72,y:36},{x:72,y:60},{x:0,y:24}],true);
+  g.fillStyle(0x354738,1);g.fillPoints([{x:72,y:36},{x:144,y:0},{x:144,y:24},{x:72,y:60}],true);
+  g.fillStyle(0x78916a,1);g.fillPoints([{x:0,y:0},{x:72,y:-36},{x:144,y:0},{x:72,y:36}],true);
+  g.fillStyle(0x27362a,1);g.fillPoints([{x:48,y:-8},{x:72,y:-20},{x:96,y:-8},{x:72,y:4}],true);
+  g.fillStyle(0xc7d3bd,1);g.fillRect(66,8,13,25);
+  c.add(g);
+  c.add(this.add.text(72,-52,"COMMAND CENTER",{fontSize:"13px",color:"#fff",fontStyle:"bold",backgroundColor:"#17251ddd",padding:4}).setOrigin(.5));
+  this.buildings.push({type:"hq",x,y,object:c});
+ }
+ makeTank(x,y){
+  const t=this.add.container(x,y);
+  const ring=this.add.graphics();ring.lineStyle(2,0xffe45b,1);
+  ring.strokePoints([{x:0,y:-24},{x:40,y:0},{x:0,y:24},{x:-40,y:0}],true);ring.setVisible(false);
+  const a=this.add.graphics();
+  // track silhouette
+  a.fillStyle(0x1b241d,1);a.fillPoints([{x:-32,y:-5},{x:0,y:-22},{x:32,y:-5},{x:0,y:13}],true);
+  // lower hull side planes
+  a.fillStyle(0x354b31,1);a.fillPoints([{x:-28,y:-7},{x:0,y:7},{x:28,y:-7},{x:28,y:2},{x:0,y:17},{x:-28,y:2}],true);
+  // upper hull
+  a.fillStyle(0x78904d,1);a.fillPoints([{x:-28,y:-7},{x:0,y:-22},{x:28,y:-7},{x:0,y:8}],true);
+  // turret
+  a.fillStyle(0x526b3c,1);a.fillPoints([{x:-14,y:-13},{x:0,y:-22},{x:14,y:-13},{x:0,y:-4}],true);
+  a.lineStyle(6,0x263326,1);a.lineBetween(0,-15,31,-31);
+  a.lineStyle(2,0x9aa879,.7);a.lineBetween(-20,-6,0,4);
+  const hp=this.add.rectangle(0,-39,42,5,0x40d45b).setStrokeStyle(1,0x17251b);
+  t.add([ring,a,hp]);t.setSize(82,52);t.setData("ring",ring);t.setData("hp",hp);
+  gameState.tanks.push(t);
+ }
+ createBuilding(type,x,y){
+  const b=this.add.container(x,y),g=this.add.graphics(),c=colors[type];
+  const dark=Phaser.Display.Color.IntegerToColor(c).darken(38).color;
+  const darker=Phaser.Display.Color.IntegerToColor(c).darken(55).color;
+  g.fillStyle(0x17251b,.45);g.fillPoints([{x:0,y:25},{x:52,y:0},{x:104,y:25},{x:52,y:50}],true);
+  g.fillStyle(dark,1);g.fillPoints([{x:0,y:0},{x:52,y:25},{x:52,y:45},{x:0,y:20}],true);
+  g.fillStyle(darker,1);g.fillPoints([{x:52,y:25},{x:104,y:0},{x:104,y:20},{x:52,y:45}],true);
+  g.fillStyle(c,1);g.fillPoints([{x:0,y:0},{x:52,y:-25},{x:104,y:0},{x:52,y:25}],true);
+  g.lineStyle(2,0x26352a,1);g.strokePoints([{x:0,y:0},{x:52,y:-25},{x:104,y:0},{x:52,y:25},{x:0,y:0}],false);
+  if(type==="power"){g.fillStyle(0xf5d45b,1);g.fillCircle(52,-7,12);g.fillStyle(0x39453a,1);g.fillRect(47,-39,10,16)}
+  if(type==="barracks"){g.fillStyle(0x263b42,1);g.fillRect(42,8,19,16);g.fillStyle(0xb9c6c2,1);g.fillRect(47,11,9,9)}
+  if(type==="factory"){g.fillStyle(0x333d39,1);g.fillRect(78,-39,13,32);g.fillStyle(0x8c9690,1);g.fillRect(76,-42,17,5)}
+  if(type==="supply"){g.fillStyle(0x60472b,1);g.fillRect(20,-15,18,12);g.fillRect(65,-8,18,12)}
+  b.add(g);
+  b.add(this.add.text(52,-55,names[type],{fontSize:"11px",color:"#fff",fontStyle:"bold",backgroundColor:"#18251c",padding:4}).setOrigin(.5));
+  this.buildings.push({type,x,y,object:b});
+ }
+ makeUI(){
+  const panel=this.add.graphics().setScrollFactor(0);panel.fillStyle(0x101a14,.96);panel.fillRect(0,0,W,62);panel.lineStyle(2,0x607b59,1);panel.strokeRect(0,0,W,62);
+  this.moneyText=this.add.text(18,12,"$ 10,000",{fontSize:"25px",color:"#ffe28a",fontStyle:"bold"}).setScrollFactor(0);
+  this.add.text(230,7,"ПОСТРОЙКА",{fontSize:"11px",color:"#9fb69b",fontStyle:"bold"}).setScrollFactor(0);
+  const items=[["power","POWER  $1200"],["barracks","BARRACKS  $1500"],["factory","FACTORY  $2500"],["supply","SUPPLY  $2000"]];
+  items.forEach((it,i)=>{
+   const x=355+i*180;
+   const r=this.add.rectangle(x+72,31,165,42,0x263b2b).setStrokeStyle(1,0x718a68).setScrollFactor(0).setInteractive({useHandCursor:true});
+   this.add.text(x+72,31,it[1],{fontSize:"12px",color:"#fff",fontStyle:"bold"}).setOrigin(.5).setScrollFactor(0);
+   r.on("pointerdown",()=>this.chooseBuild(it[0]));
+  });
+  this.add.text(18,H-34,"ЛКМ: выбрать / двигаться   ·   Перетаскивание: выделить   ·   Колесо: масштаб",{fontSize:"12px",color:"#d1dfce",backgroundColor:"#101a14cc",padding:6}).setScrollFactor(0);
+ }
+ chooseBuild(type){
+  if(gameState.money<costs[type])return;
+  gameState.mode="build";gameState.placing=type;
+  this.hintText=this.add.text(W/2,80,"Нажми на карту, чтобы разместить: "+names[type],{fontSize:"16px",color:"#ffe28a",backgroundColor:"#17251ddd",padding:8}).setOrigin(.5).setScrollFactor(0);
+ }
+ updateMoney(){if(this.moneyText)this.moneyText.setText("$ "+gameState.money.toLocaleString("en-US"))}
+ pointerDown(p){
+  const w=p.positionToCamera(this.cameras.main);
+  if(gameState.mode==="build"){
+   const type=gameState.placing;gameState.money-=costs[type];this.createBuilding(type,w.x,w.y);gameState.mode="select";gameState.placing=null;if(this.hintText){this.hintText.destroy();this.hintText=null}this.updateMoney();return;
+  }
+  this.dragStart={x:w.x,y:w.y,screenX:p.x,screenY:p.y};this.dragging=true;
+  this.dragBox=this.add.graphics();
+ }
+ pointerMove(p){
+  if(!this.dragging||!this.dragStart)return;
+  const w=p.positionToCamera(this.cameras.main);
+  this.dragBox.clear();this.dragBox.lineStyle(1,0x9dce78,1);this.dragBox.fillStyle(0x9dce78,.12);
+  this.dragBox.fillRect(this.dragStart.x,this.dragStart.y,w.x-this.dragStart.x,w.y-this.dragStart.y);
+  this.dragBox.strokeRect(this.dragStart.x,this.dragStart.y,w.x-this.dragStart.x,w.y-this.dragStart.y);
+ }
+ pointerUp(p){
+  if(!this.dragging)return;this.dragging=false;
+  const w=p.positionToCamera(this.cameras.main),s=this.dragStart;
+  if(this.dragBox){this.dragBox.destroy();this.dragBox=null}
+  const moved=Phaser.Math.Distance.Between(s.screenX,s.screenY,p.x,p.y)>12;
+  if(moved){
+   const minX=Math.min(s.x,w.x),maxX=Math.max(s.x,w.x),minY=Math.min(s.y,w.y),maxY=Math.max(s.y,w.y);
+   gameState.selected=[];
+   gameState.tanks.forEach(t=>{const inside=t.x>=minX&&t.x<=maxX&&t.y>=minY&&t.y<=maxY;if(inside)gameState.selected.push(t);t.getData("ring").setVisible(inside)});
+  }else{
+   const hit=gameState.tanks.find(t=>Phaser.Math.Distance.Between(t.x,t.y,w.x,w.y)<38);
+   if(hit){
+    if(!gameState.selected.includes(hit))gameState.selected=[hit];
+    gameState.tanks.forEach(t=>t.getData("ring").setVisible(gameState.selected.includes(t)));
+   }else if(gameState.selected.length){
+    gameState.selected.forEach((t,i)=>this.tweens.add({targets:t,x:w.x+(i%3)*35-35,y:w.y+Math.floor(i/3)*28,duration:650,ease:"Sine.easeInOut"}));
+   }
+  }
+ }
 }
-
-function build(type){
-if(money<prices[type]){
-document.getElementById("info").innerText="Недостаточно денег!";
-return;
-}
-buildMode=type;
-document.getElementById("info").innerText="Нажми на землю, чтобы построить "+names[type];
-}
-
-function cancelBuild(){
-buildMode=null;
-document.getElementById("info").innerText="Строительство отменено";
-}
-
-class Battle extends Phaser.Scene{
-constructor(){super("Battle");this.tanks=[];this.selected=[];this.buildings=[];}
-
-create(){
-gameScene=this;
-this.cameras.main.setBackgroundColor("#263d2b");
-
-const g=this.add.graphics();
-
-for(let y=0;y<22;y++){
-for(let x=0;x<26;x++){
-const px=700+(x-y-12)*36;
-const py=400+(x+y-23)*18;
-g.fillStyle((x+y)%2?0x527348:0x608452);
-g.fillPoints([
-{x:px,y:py-18},{x:px+36,y:py},
-{x:px,y:py+18},{x:px-36,y:py}
-],true);
-g.lineStyle(1,0x344e32,.5);
-g.strokePoints([
-{x:px,y:py-18},{x:px+36,y:py},
-{x:px,y:py+18},{x:px-36,y:py}
-],true);
-}
-}
-
-this.add.rectangle(700,390,110,65,0x596b75).setStrokeStyle(3,0xffffff);
-this.add.text(700,390,"HQ",{fontSize:"24px",color:"#fff"}).setOrigin(.5);
-
-for(let i=0;i<5;i++){
-  const tank=this.add.container(
-    540+i*75,
-    540+(i%2)*55
-  );
-
-  const ring=this.add.graphics();
-  ring.lineStyle(3,0xffff55,1);
-  ring.strokePoints([
-    {x:0,y:-25},
-    {x:42,y:0},
-    {x:0,y:25},
-    {x:-42,y:0}
-  ],true);
-  ring.setVisible(false);
-
-  const art=this.add.graphics();
-
-  // гусеницы и нижняя часть
-  art.fillStyle(0x202820,1);
-  art.fillPoints([
-    {x:-30,y:-5},{x:0,y:-19},
-    {x:30,y:-5},{x:0,y:11}
-  ],true);
-
-  // боковая стенка корпуса
-  art.fillStyle(0x344c32,1);
-  art.fillPoints([
-    {x:-27,y:-7},{x:0,y:7},
-    {x:27,y:-7},{x:27,y:2},
-    {x:0,y:17},{x:-27,y:2}
-  ],true);
-
-  // верх корпуса
-  art.fillStyle(0x71894b,1);
-  art.fillPoints([
-    {x:-27,y:-7},{x:0,y:-21},
-    {x:27,y:-7},{x:0,y:7}
-  ],true);
-
-  // башня
-  art.fillStyle(0x536b3c,1);
-  art.fillPoints([
-    {x:-13,y:-13},{x:0,y:-21},
-    {x:13,y:-13},{x:0,y:-5}
-  ],true);
-
-  // пушка
-  art.lineStyle(5,0x283326,1);
-  art.lineBetween(0,-14,29,-29);
-
-  tank.add([ring,art]);
-  tank.setSize(85,55);
-  tank.setData("ring",ring);
-  this.tanks.push(tank);
-}
-
-this.selectionBox=this.add.graphics().setScrollFactor(0);
-
-this.input.on("pointerdown",p=>{
-this.startX=p.x;
-this.startY=p.y;
-this.dragging=true;
-});
-
-this.input.on("pointermove",p=>{
-if(!this.dragging||!p.isDown)return;
-this.selectionBox.clear();
-this.selectionBox.lineStyle(2,0x8cff70);
-this.selectionBox.fillStyle(0x8cff70,.15);
-this.selectionBox.fillRect(this.startX,this.startY,p.x-this.startX,p.y-this.startY);
-this.selectionBox.strokeRect(this.startX,this.startY,p.x-this.startX,p.y-this.startY);
-});
-
-this.input.on("pointerup",p=>{
-if(!this.dragging)return;
-this.dragging=false;
-this.selectionBox.clear();
-
-const start=this.cameras.main.getWorldPoint(this.startX,this.startY);
-const end=this.cameras.main.getWorldPoint(p.x,p.y);
-
-if(buildMode){
-const type=buildMode;
-const x=end.x;
-const y=end.y;
-
-if(y>this.scale.height-20)return;
-
-money-=prices[type];
-updateMoney();
-
-this.createBuilding(type,x,y);
-buildMode=null;
-document.getElementById("info").innerText="Построено: "+names[type];
-return;
-}
-
-const distance=Phaser.Math.Distance.Between(this.startX,this.startY,p.x,p.y);
-
-if(distance>15){
-const left=Math.min(start.x,end.x);
-const right=Math.max(start.x,end.x);
-const top=Math.min(start.y,end.y);
-const bottom=Math.max(start.y,end.y);
-
-this.selectTanks(this.tanks.filter(t=>
-t.x>=left&&t.x<=right&&t.y>=top&&t.y<=bottom
-));
-document.getElementById("info").innerText="Выбрано танков: "+this.selected.length;
-return;
-}
-
-const world=this.cameras.main.getWorldPoint(p.x,p.y);
-const clicked=this.tanks.find(t=>
-Phaser.Math.Distance.Between(world.x,world.y,t.x,t.y)<35
-);
-
-if(clicked){
-this.selectTanks([clicked]);
-}else if(this.selected.length){
-this.moveGroup(world.x,world.y);
-}else{
-this.selectTanks([]);
-}
-});
-this.cameras.main.centerOn(700,450);
-this.cameras.main.setZoom(.85);
-
-// Пассивный доход центра снабжения
-this.time.addEvent({
-delay:5000,
-loop:true,
-callback:()=>{
-const depots=this.buildings.filter(b=>b.type==="supply").length;
-if(depots){
-money+=depots*250;
-updateMoney();
-}
-}
-});
-}
-
-createBuilding(type,x,y){
-const colors={
-power:0xd2b44d,
-barracks:0x637c91,
-factory:0x69716d,
-supply:0xb18a50
-};
-
-const b=this.add.container(x,y);
-const base=this.add.rectangle(0,0,100,65,colors[type]).setStrokeStyle(3,0x222222);
-const roof=this.add.rectangle(0,-30,65,12,0x34413b);
-const label=this.add.text(0,0,names[type],{
-fontSize:"11px",color:"#fff",fontStyle:"bold",
-backgroundColor:"#18251c",padding:3
-}).setOrigin(.5);
-
-b.add([base,roof,label]);
-this.buildings.push({type,x,y,object:b});
-}
-
-selectTanks(list){
-this.selected=list;
-this.tanks.forEach(t=>t.getData("ring").setVisible(list.includes(t)));
-}
-
-moveGroup(x,y){
-const count=this.selected.length;
-const cols=Math.ceil(Math.sqrt(count));
-
-this.selected.forEach((tank,i)=>{
-const tx=x+(i%cols-(cols-1)/2)*65;
-const ty=y+Math.floor(i/cols)*65;
-this.tweens.killTweensOf(tank);
-const angle=Phaser.Math.Angle.Between(tank.x,tank.y,tx,ty);
-tank.rotation=angle;
-const d=Phaser.Math.Distance.Between(tank.x,tank.y,tx,ty);
-this.tweens.add({targets:tank,x:tx,y:ty,duration:Math.max(500,d*5)});
-});
-}
-}
-
-new Phaser.Game({
-type:Phaser.AUTO,
-parent:"game",
-scale:{mode:Phaser.Scale.RESIZE,autoCenter:Phaser.Scale.CENTER_BOTH},
-scene:Battle
-});
+new Phaser.Game({type:Phaser.AUTO,parent:"game",width:W,height:H,backgroundColor:"#17251b",scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[RTS]});
 </script>
 </body>
 </html>
