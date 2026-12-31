@@ -3,7 +3,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Generals RTS</title>
 <style>
 * { box-sizing: border-box; }
@@ -11,12 +11,15 @@ body {
   margin: 0;
   background: #101713;
   color: white;
-  font-family: Arial, sans-serif;
+  font-family: Arial;
+  overflow: hidden;
 }
 #top {
-  padding: 12px;
+  height: 48px;
+  padding: 0 12px;
   background: #1b2920;
   display: flex;
+  align-items: center;
   justify-content: space-between;
   font-weight: bold;
 }
@@ -29,7 +32,7 @@ body {
 <body>
 <div id="top">
   <span>GENERALS RTS</span>
-  <span id="money">$10000</span>
+  <span>💰 $10 000</span>
 </div>
 <div id="game"></div>
 
@@ -41,74 +44,102 @@ class Battle extends Phaser.Scene {
   }
 
   create() {
-    this.cameras.main.setBackgroundColor("#536b48");
+    this.cameras.main.setBackgroundColor("#263d2b");
 
-    const graphics = this.add.graphics();
+    const g = this.add.graphics();
 
     // Изометрическая карта
-    for (let y = 0; y < 14; y++) {
-      for (let x = 0; x < 18; x++) {
-        let px = 450 + (x-y)*38;
-        let py = 80 + (x+y)*19;
+    const cols = 12;
+    const rows = 10;
 
-        graphics.fillStyle(
-          (x+y)%2 ? 0x55764a : 0x608052, 1
-        );
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const px = (x-y-(cols-rows)/2)*36;
+        const py = (x+y-(cols+rows-2)/2)*18;
 
-        graphics.fillPoints([
-          {x:px,y:py-19},
-          {x:px+38,y:py},
-          {x:px,y:py+19},
-          {x:px-38,y:py}
+        g.fillStyle((x+y)%2 ? 0x527348 : 0x608452);
+        g.fillPoints([
+          {x:px,y:py-18},
+          {x:px+36,y:py},
+          {x:px,y:py+18},
+          {x:px-36,y:py}
+        ], true);
+
+        g.lineStyle(1, 0x344e32, 0.5);
+        g.strokePoints([
+          {x:px,y:py-18},
+          {x:px+36,y:py},
+          {x:px,y:py+18},
+          {x:px-36,y:py}
         ], true);
       }
     }
 
     // Штаб
-    this.add.rectangle(450, 240, 105, 65, 0x52606a)
-      .setStrokeStyle(3, 0xffffff);
+    const hq = this.add.container(0, -35);
 
-    this.add.text(450, 240, "HQ", {
-      fontSize: "22px",
+    hq.add([
+      this.add.rectangle(0, 0, 100, 65, 0x596b75)
+        .setStrokeStyle(3, 0xffffff),
+      this.add.rectangle(0, -37, 25, 12, 0x9ca9ae)
+    ]);
+
+    hq.add(this.add.text(0, 0, "HQ", {
+      fontSize: "23px",
       color: "#ffffff",
       fontStyle: "bold"
-    }).setOrigin(0.5);
+    }).setOrigin(0.5));
 
     // Танки
-    for(let i=0; i<3; i++) {
-      let tank = this.add.container(
-        370 + i*65, 330 + i*12
+    this.tanks = [];
+
+    for (let i = 0; i < 3; i++) {
+      const tank = this.add.container(
+        -100 + i*90, 115 + i*15
       );
 
-      let body = this.add.rectangle(
-        0, 0, 42, 25, 0x354b32
+      const body = this.add.rectangle(
+        0, 0, 48, 29, 0x354d32
       ).setStrokeStyle(2, 0x111111);
 
-      let turret = this.add.rectangle(
-        0, 0, 23, 15, 0x637c42
+      const turret = this.add.rectangle(
+        0, 0, 25, 17, 0x81944a
       );
 
-      tank.add([body,turret]);
-      tank.setSize(42,25);
+      const barrel = this.add.rectangle(
+        20, -2, 20, 5, 0x222b20
+      );
+
+      tank.add([body, turret, barrel]);
+      tank.setSize(48, 29);
       tank.setInteractive();
 
       tank.on("pointerdown", () => {
-        tank.setScale(1.2);
-        this.time.delayedCall(300, () => tank.setScale(1));
+        this.tanks.forEach(t => t.setScale(1));
+        tank.setScale(1.25);
       });
+
+      this.tanks.push(tank);
     }
 
-    this.add.text(20, 20, "OPERATION: FIRST CONTACT", {
+    // Подпись
+    this.add.text(-150, -190, "OPERATION: FIRST CONTACT", {
       fontSize: "14px",
-      color: "#ffffff"
-    }).setScrollFactor(0);
+      color: "#ffffff",
+      fontStyle: "bold"
+    });
+
+    // Камера под размер экрана
+    this.cameras.main.centerOn(0, 0);
+    this.cameras.main.setZoom(
+      Math.min(this.scale.width / 760, 1.1)
+    );
   }
 }
 
 const config = {
   type: Phaser.AUTO,
   parent: "game",
-  backgroundColor: "#536b48",
   scale: {
     mode: Phaser.Scale.RESIZE,
     autoCenter: Phaser.Scale.CENTER_BOTH
