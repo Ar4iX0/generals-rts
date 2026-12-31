@@ -26,7 +26,7 @@ button:active{background:#536d43}
 (()=>{
 const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 const moneyEl=document.getElementById('money'),hint=document.getElementById('hint');
-let W=0,H=0,dpr=1,money=10000,selected=[],mode='select',placing=null,drag=null;
+let W=0,H=0,dpr=1,money=10000,selected=[],mode='select',placing=null,drag=null,camX=0,camY=0,lastFrame=0;
 const tanks=[],buildings=[];
 const costs={power:1200,barracks:1500,factory:2500,supply:2000};
 const names={power:'ЭЛЕКТРОСТАНЦИЯ',barracks:'КАЗАРМЫ',factory:'ВОЕННЫЙ ЗАВОД',supply:'СКЛАД'};
@@ -51,8 +51,8 @@ function drawMap(){
  return {cx,cy,scale};
 }
 let view={cx:0,cy:0,scale:1};
-function worldToScreen(x,y){return [view.cx+x*view.scale,view.cy+y*view.scale]}
-function screenToWorld(x,y){return [(x-view.cx)/view.scale,(y-view.cy)/view.scale]}
+function worldToScreen(x,y){return [view.cx+camX+x*view.scale,view.cy+camY+y*view.scale]}
+function screenToWorld(x,y){return [(x-view.cx-camX)/view.scale,(y-view.cy-camY)/view.scale]}
 function drawTank(t){
  const [x,y]=worldToScreen(t.x,t.y);ctx.save();ctx.translate(x,y);ctx.scale(view.scale,view.scale);
  // shadow
@@ -106,7 +106,7 @@ function draw(){
 }
 function updateMoney(){moneyEl.textContent='$ '+money.toLocaleString('en-US')}
 function getPos(e){const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
-function pointerDown(e){e.preventDefault();const p=getPos(e),w=screenToWorld(p.x,p.y);
+let twoFingerPan=false,lastTouchMid=null;\nfunction pointerDown(e){e.preventDefault();const p=getPos(e),w=screenToWorld(p.x,p.y);
  if(mode==='build'){buildings.push({type:placing,x:w[0],y:w[1]});money-=costs[placing];updateMoney();mode='select';placing=null;hint.textContent='Выбери танк · нажми на землю, чтобы двигаться';draw();return}
  drag={sx:p.x,sy:p.y,x:p.x,y:p.y,wx:w[0],wy:w[1]};canvas.setPointerCapture(e.pointerId);draw()}
 function pointerMove(e){if(!drag)return;const p=getPos(e);drag.x=p.x;drag.y=p.y;draw()}
@@ -114,11 +114,33 @@ function pointerUp(e){if(!drag)return;const p=getPos(e),start=drag;drag=null;con
  if(moved){const a=screenToWorld(Math.min(start.sx,p.x),Math.min(start.sy,p.y)),b=screenToWorld(Math.max(start.sx,p.x),Math.max(start.sy,p.y));selected=tanks.filter(t=>t.x>=a[0]&&t.x<=b[0]&&t.y>=a[1]&&t.y<=b[1])}
  else{const w=screenToWorld(p.x,p.y);let hit=tanks.find(t=>Math.hypot(t.x-w[0],t.y-w[1])<40);if(hit){selected=selected.includes(hit)?selected:[hit]}else if(selected.length){selected.forEach((t,i)=>{t.tx=w[0]+(i%3)*34-34;t.ty=w[1]+Math.floor(i/3)*28})}}
  draw()}
-canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',()=>{drag=null;draw()});
+canvas.addEventListener('pointerdown',pointerDown);
+canvas.addEventListener('pointermove',pointerMove);
+canvas.addEventListener('pointerup',pointerUp);
+canvas.addEventListener('pointercancel',()=>{drag=null;draw()});
+canvas.addEventListener('touchstart',e=>{if(e.touches.length===2){twoFingerPan=true;drag=null;lastTouchMid={x:(e.touches[0].clientX+e.touches[1].clientX)/2,y:(e.touches[0].clientY+e.touches[1].clientY)/2}}},{passive:true});
+canvas.addEventListener('touchmove',e=>{if(twoFingerPan&&e.touches.length===2){e.preventDefault();const mid={x:(e.touches[0].clientX+e.touches[1].clientX)/2,y:(e.touches[0].clientY+e.touches[1].clientY)/2};camX+=mid.x-lastTouchMid.x;camY+=mid.y-lastTouchMid.y;lastTouchMid=mid;draw()}},{passive:false});
+canvas.addEventListener('touchend',e=>{if(e.touches.length<2){twoFingerPan=false;lastTouchMid=null}});
 document.querySelectorAll('[data-build]').forEach(btn=>btn.addEventListener('click',()=>{const type=btn.dataset.build;if(money<costs[type]){hint.textContent='Недостаточно денег';return}mode='build';placing=type;hint.textContent='Размести '+names[type]+' на карте'}));
 for(let i=0;i<5;i++)tanks.push({x:-75+i*42,y:135+(i%2)*30});
 setInterval(()=>{const n=buildings.filter(b=>b.type==='supply').length;if(n){money+=250*n;updateMoney()}},5000);
+
+// Главный игровой цикл: танки плавно едут к назначенной точке.
+function gameLoop(now){
+ const dt=Math.min((now-lastFrame)/1000||0,0.05);lastFrame=now;
+ let moving=false;
+ tanks.forEach(t=>{
+  if(t.tx===undefined)return;
+  const dx=t.tx-t.x,dy=t.ty-t.y,dist=Math.hypot(dx,dy);
+  if(dist<2){t.x=t.tx;t.y=t.ty;delete t.tx;delete t.ty;return}
+  const step=Math.min(dist,155*dt);
+  t.x+=dx/dist*step;t.y+=dy/dist*step;moving=true;
+ });
+ if(moving||drag)draw();
+ requestAnimationFrame(gameLoop);
+}
 resize();
+requestAnimationFrame(gameLoop);
 })();
 </script>
 </body></html>
