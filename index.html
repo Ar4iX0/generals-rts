@@ -1,0 +1,122 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Generals RTS</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #101713;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+#top {
+  padding: 12px;
+  background: #1b2920;
+  display: flex;
+  justify-content: space-between;
+  font-weight: bold;
+}
+#game {
+  width: 100%;
+  height: calc(100dvh - 48px);
+}
+</style>
+</head>
+<body>
+<div id="top">
+  <span>GENERALS RTS</span>
+  <span id="money">$10000</span>
+</div>
+<div id="game"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+<script>
+class Battle extends Phaser.Scene {
+  constructor() {
+    super("Battle");
+  }
+
+  create() {
+    this.cameras.main.setBackgroundColor("#536b48");
+
+    const graphics = this.add.graphics();
+
+    // Изометрическая карта
+    for (let y = 0; y < 14; y++) {
+      for (let x = 0; x < 18; x++) {
+        let px = 450 + (x-y)*38;
+        let py = 80 + (x+y)*19;
+
+        graphics.fillStyle(
+          (x+y)%2 ? 0x55764a : 0x608052, 1
+        );
+
+        graphics.fillPoints([
+          {x:px,y:py-19},
+          {x:px+38,y:py},
+          {x:px,y:py+19},
+          {x:px-38,y:py}
+        ], true);
+      }
+    }
+
+    // Штаб
+    this.add.rectangle(450, 240, 105, 65, 0x52606a)
+      .setStrokeStyle(3, 0xffffff);
+
+    this.add.text(450, 240, "HQ", {
+      fontSize: "22px",
+      color: "#ffffff",
+      fontStyle: "bold"
+    }).setOrigin(0.5);
+
+    // Танки
+    for(let i=0; i<3; i++) {
+      let tank = this.add.container(
+        370 + i*65, 330 + i*12
+      );
+
+      let body = this.add.rectangle(
+        0, 0, 42, 25, 0x354b32
+      ).setStrokeStyle(2, 0x111111);
+
+      let turret = this.add.rectangle(
+        0, 0, 23, 15, 0x637c42
+      );
+
+      tank.add([body,turret]);
+      tank.setSize(42,25);
+      tank.setInteractive();
+
+      tank.on("pointerdown", () => {
+        tank.setScale(1.2);
+        this.time.delayedCall(300, () => tank.setScale(1));
+      });
+    }
+
+    this.add.text(20, 20, "OPERATION: FIRST CONTACT", {
+      fontSize: "14px",
+      color: "#ffffff"
+    }).setScrollFactor(0);
+  }
+}
+
+const config = {
+  type: Phaser.AUTO,
+  parent: "game",
+  backgroundColor: "#536b48",
+  scale: {
+    mode: Phaser.Scale.RESIZE,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: Battle
+};
+
+new Phaser.Game(config);
+</script>
+</body>
+</html>
