@@ -3,165 +3,122 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Generals RTS — Prototype</title>
+<title>Generals RTS Prototype</title>
 <style>
-  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101812;font-family:Arial,sans-serif}
-  #game{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
-  canvas{display:block;max-width:100%;max-height:100%;touch-action:none}
-  #hint{position:fixed;left:10px;bottom:76px;color:#d9e7d7;background:#142219dd;border:1px solid #49634b;padding:7px 10px;border-radius:7px;font-size:12px;pointer-events:none}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#142018;font-family:Arial,sans-serif;touch-action:none}
+#game{width:100vw;height:100vh;display:block}
+#top{position:fixed;top:0;left:0;right:0;min-height:58px;background:#111b14ed;border-bottom:2px solid #607b59;display:flex;align-items:center;gap:7px;padding:7px;z-index:2;overflow-x:auto}
+#money{color:#ffe28a;font-weight:bold;font-size:20px;white-space:nowrap;margin:0 8px}
+button{background:#29412e;color:#fff;border:1px solid #77906d;border-radius:5px;padding:10px 9px;font-size:11px;font-weight:bold;white-space:nowrap}
+button:active{background:#536d43}
+#hint{position:fixed;bottom:8px;left:8px;right:8px;text-align:center;color:#e2ecdc;background:#101a14dd;border:1px solid #49634b;border-radius:6px;padding:7px;font-size:12px;z-index:2;pointer-events:none}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
 </head>
 <body>
-<div id="game"></div>
+<canvas id="game"></canvas>
+<div id="top"><div id="money">$ 10,000</div>
+<button data-build="power">ЭЛЕКТРО $1200</button>
+<button data-build="barracks">КАЗАРМЫ $1500</button>
+<button data-build="factory">ЗАВОД $2500</button>
+<button data-build="supply">СКЛАД $2000</button></div>
 <div id="hint">Выбери танк · нажми на землю, чтобы двигаться</div>
 <script>
-const W=1100,H=720;
-const gameState={money:10000,selected:[],tanks:[],buildings:[],mode:"select",placing:null};
-const names={power:"Электростанция",barracks:"Казармы",factory:"Военный завод",supply:"Склад"};
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const moneyEl=document.getElementById('money'),hint=document.getElementById('hint');
+let W=0,H=0,dpr=1,money=10000,selected=[],mode='select',placing=null,drag=null;
+const tanks=[],buildings=[];
 const costs={power:1200,barracks:1500,factory:2500,supply:2000};
-const colors={power:0xd2b44d,barracks:0x637c91,factory:0x69716d,supply:0xb18a50};
-
-class RTS extends Phaser.Scene{
- constructor(){super("rts")}
- create(){
-  this.cameras.main.setBackgroundColor("#17251b");
-  this.drawMap();
-  this.makeHQ(550,345);
-  for(let i=0;i<5;i++)this.makeTank(480+i*42,470+(i%2)*30);
-  this.makeUI();
-  this.input.on("pointerdown",p=>this.pointerDown(p));
-  this.input.on("pointerup",p=>this.pointerUp(p));
-  this.input.on("pointermove",p=>this.pointerMove(p));
-  this.input.on("gameout",()=>{this.dragging=false});
-  this.input.on("wheel",(p,objs,dx,dy)=>{this.cameras.main.zoom=Phaser.Math.Clamp(this.cameras.main.zoom-dy*.001,.65,1.5)});
-  this.time.addEvent({delay:5000,loop:true,callback:()=>{
-    const n=gameState.buildings.filter(b=>b.type==="supply").length;
-    if(n){gameState.money+=250*n;this.updateMoney()}
-  }});
-  this.updateMoney();
+const names={power:'ЭЛЕКТРОСТАНЦИЯ',barracks:'КАЗАРМЫ',factory:'ВОЕННЫЙ ЗАВОД',supply:'СКЛАД'};
+const colors={power:'#c9a944',barracks:'#657e91',factory:'#727a73',supply:'#ad8750'};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
+window.addEventListener('resize',resize);
+function poly(points,fill,stroke='#263b2a',lw=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.lineWidth=lw;ctx.strokeStyle=stroke;ctx.stroke()}}
+function diamond(x,y,rx,ry,fill,stroke){poly([[x,y-ry],[x+rx,y],[x,y+ry],[x-rx,y]],fill,stroke||'#263f2c',.7)}
+function drawMap(){
+ ctx.fillStyle='#17251b';ctx.fillRect(0,0,W,H);
+ const top=65,bottom=H-35,areaH=bottom-top;
+ const cx=W/2,cy=top+areaH*.48;
+ const scale=Math.min(W/850,areaH/540,1.25);
+ ctx.save();ctx.translate(cx,cy);ctx.scale(scale,scale);
+ for(let y=0;y<27;y++)for(let x=0;x<31;x++){
+  let px=(x-y-15)*30,py=(x+y-25)*15;
+  diamond(px,py,30,15,(x+y)%2?'#31563a':'#365d3e','#294a31');
  }
- drawMap(){
-  const g=this.add.graphics();
-  for(let y=0;y<26;y++)for(let x=0;x<30;x++){
-   const px=550+(x-y-15)*30,py=345+(x+y-25)*15;
-   const col=((x+y)%2)?0x31563a:0x365d3e;
-   g.fillStyle(col,1);
-   g.fillPoints([{x:px,y:py-15},{x:px+30,y:py},{x:px,y:py+15},{x:px-30,y:py}],true);
-   g.lineStyle(1,0x263f2c,.45);
-   g.strokePoints([{x:px,y:py-15},{x:px+30,y:py},{x:px,y:py+15},{x:px-30,y:py}],true);
-  }
-  // subtle map border
-  g.lineStyle(3,0x71936a,.8);
-  g.strokePoints([{x:550,y:-30},{x:1000,y:195},{x:550,y:720},{x:100,y:495}],true);
- }
- isoDiamond(g,cx,cy,rx,ry,color){
-  g.fillStyle(color,1);g.fillPoints([{x:cx,y:cy-ry},{x:cx+rx,y:cy},{x:cx,y:cy+ry},{x:cx-rx,y:cy}],true);
- }
- makeHQ(x,y){
-  const c=this.add.container(x,y);
-  const g=this.add.graphics();
-  g.fillStyle(0x18251c,.5);g.fillPoints([{x:0,y:28},{x:72,y:-8},{x:144,y:28},{x:72,y:64}],true);
-  g.fillStyle(0x485b4a,1);g.fillPoints([{x:0,y:0},{x:72,y:36},{x:72,y:60},{x:0,y:24}],true);
-  g.fillStyle(0x354738,1);g.fillPoints([{x:72,y:36},{x:144,y:0},{x:144,y:24},{x:72,y:60}],true);
-  g.fillStyle(0x78916a,1);g.fillPoints([{x:0,y:0},{x:72,y:-36},{x:144,y:0},{x:72,y:36}],true);
-  g.fillStyle(0x27362a,1);g.fillPoints([{x:48,y:-8},{x:72,y:-20},{x:96,y:-8},{x:72,y:4}],true);
-  g.fillStyle(0xc7d3bd,1);g.fillRect(66,8,13,25);
-  c.add(g);
-  c.add(this.add.text(72,-52,"COMMAND CENTER",{fontSize:"13px",color:"#fff",fontStyle:"bold",backgroundColor:"#17251ddd",padding:4}).setOrigin(.5));
-  this.buildings.push({type:"hq",x,y,object:c});
- }
- makeTank(x,y){
-  const t=this.add.container(x,y);
-  const ring=this.add.graphics();ring.lineStyle(2,0xffe45b,1);
-  ring.strokePoints([{x:0,y:-24},{x:40,y:0},{x:0,y:24},{x:-40,y:0}],true);ring.setVisible(false);
-  const a=this.add.graphics();
-  // track silhouette
-  a.fillStyle(0x1b241d,1);a.fillPoints([{x:-32,y:-5},{x:0,y:-22},{x:32,y:-5},{x:0,y:13}],true);
-  // lower hull side planes
-  a.fillStyle(0x354b31,1);a.fillPoints([{x:-28,y:-7},{x:0,y:7},{x:28,y:-7},{x:28,y:2},{x:0,y:17},{x:-28,y:2}],true);
-  // upper hull
-  a.fillStyle(0x78904d,1);a.fillPoints([{x:-28,y:-7},{x:0,y:-22},{x:28,y:-7},{x:0,y:8}],true);
-  // turret
-  a.fillStyle(0x526b3c,1);a.fillPoints([{x:-14,y:-13},{x:0,y:-22},{x:14,y:-13},{x:0,y:-4}],true);
-  a.lineStyle(6,0x263326,1);a.lineBetween(0,-15,31,-31);
-  a.lineStyle(2,0x9aa879,.7);a.lineBetween(-20,-6,0,4);
-  const hp=this.add.rectangle(0,-39,42,5,0x40d45b).setStrokeStyle(1,0x17251b);
-  t.add([ring,a,hp]);t.setSize(82,52);t.setData("ring",ring);t.setData("hp",hp);
-  gameState.tanks.push(t);
- }
- createBuilding(type,x,y){
-  const b=this.add.container(x,y),g=this.add.graphics(),c=colors[type];
-  const dark=Phaser.Display.Color.IntegerToColor(c).darken(38).color;
-  const darker=Phaser.Display.Color.IntegerToColor(c).darken(55).color;
-  g.fillStyle(0x17251b,.45);g.fillPoints([{x:0,y:25},{x:52,y:0},{x:104,y:25},{x:52,y:50}],true);
-  g.fillStyle(dark,1);g.fillPoints([{x:0,y:0},{x:52,y:25},{x:52,y:45},{x:0,y:20}],true);
-  g.fillStyle(darker,1);g.fillPoints([{x:52,y:25},{x:104,y:0},{x:104,y:20},{x:52,y:45}],true);
-  g.fillStyle(c,1);g.fillPoints([{x:0,y:0},{x:52,y:-25},{x:104,y:0},{x:52,y:25}],true);
-  g.lineStyle(2,0x26352a,1);g.strokePoints([{x:0,y:0},{x:52,y:-25},{x:104,y:0},{x:52,y:25},{x:0,y:0}],false);
-  if(type==="power"){g.fillStyle(0xf5d45b,1);g.fillCircle(52,-7,12);g.fillStyle(0x39453a,1);g.fillRect(47,-39,10,16)}
-  if(type==="barracks"){g.fillStyle(0x263b42,1);g.fillRect(42,8,19,16);g.fillStyle(0xb9c6c2,1);g.fillRect(47,11,9,9)}
-  if(type==="factory"){g.fillStyle(0x333d39,1);g.fillRect(78,-39,13,32);g.fillStyle(0x8c9690,1);g.fillRect(76,-42,17,5)}
-  if(type==="supply"){g.fillStyle(0x60472b,1);g.fillRect(20,-15,18,12);g.fillRect(65,-8,18,12)}
-  b.add(g);
-  b.add(this.add.text(52,-55,names[type],{fontSize:"11px",color:"#fff",fontStyle:"bold",backgroundColor:"#18251c",padding:4}).setOrigin(.5));
-  this.buildings.push({type,x,y,object:b});
- }
- makeUI(){
-  const panel=this.add.graphics().setScrollFactor(0);panel.fillStyle(0x101a14,.96);panel.fillRect(0,0,W,62);panel.lineStyle(2,0x607b59,1);panel.strokeRect(0,0,W,62);
-  this.moneyText=this.add.text(18,12,"$ 10,000",{fontSize:"25px",color:"#ffe28a",fontStyle:"bold"}).setScrollFactor(0);
-  this.add.text(230,7,"ПОСТРОЙКА",{fontSize:"11px",color:"#9fb69b",fontStyle:"bold"}).setScrollFactor(0);
-  const items=[["power","POWER  $1200"],["barracks","BARRACKS  $1500"],["factory","FACTORY  $2500"],["supply","SUPPLY  $2000"]];
-  items.forEach((it,i)=>{
-   const x=355+i*180;
-   const r=this.add.rectangle(x+72,31,165,42,0x263b2b).setStrokeStyle(1,0x718a68).setScrollFactor(0).setInteractive({useHandCursor:true});
-   this.add.text(x+72,31,it[1],{fontSize:"12px",color:"#fff",fontStyle:"bold"}).setOrigin(.5).setScrollFactor(0);
-   r.on("pointerdown",()=>this.chooseBuild(it[0]));
-  });
-  this.add.text(18,H-34,"ЛКМ: выбрать / двигаться   ·   Перетаскивание: выделить   ·   Колесо: масштаб",{fontSize:"12px",color:"#d1dfce",backgroundColor:"#101a14cc",padding:6}).setScrollFactor(0);
- }
- chooseBuild(type){
-  if(gameState.money<costs[type])return;
-  gameState.mode="build";gameState.placing=type;
-  this.hintText=this.add.text(W/2,80,"Нажми на карту, чтобы разместить: "+names[type],{fontSize:"16px",color:"#ffe28a",backgroundColor:"#17251ddd",padding:8}).setOrigin(.5).setScrollFactor(0);
- }
- updateMoney(){if(this.moneyText)this.moneyText.setText("$ "+gameState.money.toLocaleString("en-US"))}
- pointerDown(p){
-  const w=p.positionToCamera(this.cameras.main);
-  if(gameState.mode==="build"){
-   const type=gameState.placing;gameState.money-=costs[type];this.createBuilding(type,w.x,w.y);gameState.mode="select";gameState.placing=null;if(this.hintText){this.hintText.destroy();this.hintText=null}this.updateMoney();return;
-  }
-  this.dragStart={x:w.x,y:w.y,screenX:p.x,screenY:p.y};this.dragging=true;
-  this.dragBox=this.add.graphics();
- }
- pointerMove(p){
-  if(!this.dragging||!this.dragStart)return;
-  const w=p.positionToCamera(this.cameras.main);
-  this.dragBox.clear();this.dragBox.lineStyle(1,0x9dce78,1);this.dragBox.fillStyle(0x9dce78,.12);
-  this.dragBox.fillRect(this.dragStart.x,this.dragStart.y,w.x-this.dragStart.x,w.y-this.dragStart.y);
-  this.dragBox.strokeRect(this.dragStart.x,this.dragStart.y,w.x-this.dragStart.x,w.y-this.dragStart.y);
- }
- pointerUp(p){
-  if(!this.dragging)return;this.dragging=false;
-  const w=p.positionToCamera(this.cameras.main),s=this.dragStart;
-  if(this.dragBox){this.dragBox.destroy();this.dragBox=null}
-  const moved=Phaser.Math.Distance.Between(s.screenX,s.screenY,p.x,p.y)>12;
-  if(moved){
-   const minX=Math.min(s.x,w.x),maxX=Math.max(s.x,w.x),minY=Math.min(s.y,w.y),maxY=Math.max(s.y,w.y);
-   gameState.selected=[];
-   gameState.tanks.forEach(t=>{const inside=t.x>=minX&&t.x<=maxX&&t.y>=minY&&t.y<=maxY;if(inside)gameState.selected.push(t);t.getData("ring").setVisible(inside)});
-  }else{
-   const hit=gameState.tanks.find(t=>Phaser.Math.Distance.Between(t.x,t.y,w.x,w.y)<38);
-   if(hit){
-    if(!gameState.selected.includes(hit))gameState.selected=[hit];
-    gameState.tanks.forEach(t=>t.getData("ring").setVisible(gameState.selected.includes(t)));
-   }else if(gameState.selected.length){
-    gameState.selected.forEach((t,i)=>this.tweens.add({targets:t,x:w.x+(i%3)*35-35,y:w.y+Math.floor(i/3)*28,duration:650,ease:"Sine.easeInOut"}));
-   }
-  }
- }
+ // faint edge
+ poly([[0,-390],[465,-157],[0,75],[-465,-157]],null,'#78936c',2);
+ ctx.restore();
+ return {cx,cy,scale};
 }
-new Phaser.Game({type:Phaser.AUTO,parent:"game",width:W,height:H,backgroundColor:"#17251b",scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[RTS]});
+let view={cx:0,cy:0,scale:1};
+function worldToScreen(x,y){return [view.cx+x*view.scale,view.cy+y*view.scale]}
+function screenToWorld(x,y){return [(x-view.cx)/view.scale,(y-view.cy)/view.scale]}
+function drawTank(t){
+ const [x,y]=worldToScreen(t.x,t.y);ctx.save();ctx.translate(x,y);ctx.scale(view.scale,view.scale);
+ // shadow
+ diamond(0,7,36,20,'#18231a','#18231a');
+ // track and lower body
+ poly([[-32,-5],[0,-22],[32,-5],[0,13]],'#1c271e','#111a13',2);
+ poly([[-28,-7],[0,7],[28,-7],[28,2],[0,17],[-28,2]],'#354b31','#1c291d',1.5);
+ poly([[-28,-7],[0,-22],[28,-7],[0,8]],'#78904d','#253824',1.5);
+ // track marks
+ ctx.strokeStyle='#718064';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-22,-4);ctx.lineTo(-4,6);ctx.moveTo(22,-4);ctx.lineTo(4,6);ctx.stroke();
+ poly([[-14,-13],[0,-22],[14,-13],[0,-4]],'#526b3c','#253824',1.5);
+ ctx.strokeStyle='#263326';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(0,-15);ctx.lineTo(31,-31);ctx.stroke();
+ ctx.strokeStyle='#9aa879';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-20,-6);ctx.lineTo(0,4);ctx.stroke();
+ if(selected.includes(t)){ctx.strokeStyle='#ffe45b';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-25);ctx.lineTo(40,0);ctx.lineTo(0,25);ctx.lineTo(-40,0);ctx.closePath();ctx.stroke()}
+ ctx.fillStyle='#40d45b';ctx.fillRect(-21,-43,42,5);ctx.strokeStyle='#17251b';ctx.strokeRect(-21,-43,42,5);
+ ctx.restore();
+}
+function drawBuilding(b){
+ const [x,y]=worldToScreen(b.x,b.y);ctx.save();ctx.translate(x,y);ctx.scale(view.scale,view.scale);
+ const c=colors[b.type];
+ // shadow and walls
+ diamond(52,25,57,28,'#18251c','#18251c');
+ poly([[0,0],[52,25],[52,45],[0,20]],shade(c,-38),'#26352a',1.5);
+ poly([[52,25],[104,0],[104,20],[52,45]],shade(c,-55),'#26352a',1.5);
+ poly([[0,0],[52,-25],[104,0],[52,25]],c,'#26352a',2);
+ if(b.type==='power'){ctx.fillStyle='#f5d45b';ctx.beginPath();ctx.arc(52,-7,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#39453a';ctx.fillRect(47,-39,10,16)}
+ if(b.type==='barracks'){ctx.fillStyle='#263b42';ctx.fillRect(42,8,19,16);ctx.fillStyle='#b9c6c2';ctx.fillRect(47,11,9,9)}
+ if(b.type==='factory'){ctx.fillStyle='#333d39';ctx.fillRect(78,-39,13,32);ctx.fillStyle='#8c9690';ctx.fillRect(76,-42,17,5)}
+ if(b.type==='supply'){ctx.fillStyle='#60472b';ctx.fillRect(20,-15,18,12);ctx.fillRect(65,-8,18,12)}
+ ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText(names[b.type],52,-55);
+ ctx.restore();
+}
+function shade(hex,amount){let n=parseInt(hex.slice(1),16),r=Math.max(0,Math.min(255,(n>>16)+amount)),g=Math.max(0,Math.min(255,((n>>8)&255)+amount)),b=Math.max(0,Math.min(255,(n&255)+amount));return '#'+[r,g,b].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')}
+function drawHQ(){
+ const [x,y]=worldToScreen(0,-30);ctx.save();ctx.translate(x,y);ctx.scale(view.scale,view.scale);
+ poly([[0,28],[72,-8],[144,28],[72,64]],'#18251c','#18251c');
+ poly([[0,0],[72,36],[72,60],[0,24]],'#485b4a');
+ poly([[72,36],[144,0],[144,24],[72,60]],'#354738');
+ poly([[0,0],[72,-36],[144,0],[72,36]],'#78916a');
+ poly([[48,-8],[72,-20],[96,-8],[72,4]],'#27362a');
+ ctx.fillStyle='#c7d3bd';ctx.fillRect(66,8,13,25);
+ ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText('COMMAND CENTER',72,-52);
+ ctx.restore();
+}
+function draw(){
+ view=drawMap();
+ drawHQ();
+ buildings.forEach(drawBuilding);
+ tanks.forEach(drawTank);
+ if(drag){ctx.save();ctx.strokeStyle='#a5d67d';ctx.fillStyle='#a5d67d22';ctx.lineWidth=1;ctx.fillRect(drag.sx,drag.sy,drag.x-drag.sx,drag.y-drag.sy);ctx.strokeRect(drag.sx,drag.sy,drag.x-drag.sx,drag.y-drag.sy);ctx.restore()}
+}
+function updateMoney(){moneyEl.textContent='$ '+money.toLocaleString('en-US')}
+function getPos(e){const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
+function pointerDown(e){e.preventDefault();const p=getPos(e),w=screenToWorld(p.x,p.y);
+ if(mode==='build'){buildings.push({type:placing,x:w[0],y:w[1]});money-=costs[placing];updateMoney();mode='select';placing=null;hint.textContent='Выбери танк · нажми на землю, чтобы двигаться';draw();return}
+ drag={sx:p.x,sy:p.y,x:p.x,y:p.y,wx:w[0],wy:w[1]};canvas.setPointerCapture(e.pointerId);draw()}
+function pointerMove(e){if(!drag)return;const p=getPos(e);drag.x=p.x;drag.y=p.y;draw()}
+function pointerUp(e){if(!drag)return;const p=getPos(e),start=drag;drag=null;const moved=Math.hypot(p.x-start.sx,p.y-start.sy)>12;
+ if(moved){const a=screenToWorld(Math.min(start.sx,p.x),Math.min(start.sy,p.y)),b=screenToWorld(Math.max(start.sx,p.x),Math.max(start.sy,p.y));selected=tanks.filter(t=>t.x>=a[0]&&t.x<=b[0]&&t.y>=a[1]&&t.y<=b[1])}
+ else{const w=screenToWorld(p.x,p.y);let hit=tanks.find(t=>Math.hypot(t.x-w[0],t.y-w[1])<40);if(hit){selected=selected.includes(hit)?selected:[hit]}else if(selected.length){selected.forEach((t,i)=>{t.tx=w[0]+(i%3)*34-34;t.ty=w[1]+Math.floor(i/3)*28})}}
+ draw()}
+canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',()=>{drag=null;draw()});
+document.querySelectorAll('[data-build]').forEach(btn=>btn.addEventListener('click',()=>{const type=btn.dataset.build;if(money<costs[type]){hint.textContent='Недостаточно денег';return}mode='build';placing=type;hint.textContent='Размести '+names[type]+' на карте'}));
+for(let i=0;i<5;i++)tanks.push({x:-75+i*42,y:135+(i%2)*30});
+setInterval(()=>{const n=buildings.filter(b=>b.type==='supply').length;if(n){money+=250*n;updateMoney()}},5000);
+resize();
+})();
 </script>
-</body>
-</html>
+</body></html>
